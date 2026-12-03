@@ -8,13 +8,6 @@ on:
 jobs:
   terraform-check:
     runs-on: ubuntu-latest
-    services:
-      localstack:
-        image: localstack/localstack:latest
-        ports:
-          - 4566:4566
-        env:
-          SERVICES: ec2,iam,s3,sts
     steps:
       - uses: actions/checkout@v4
 
@@ -22,15 +15,19 @@ jobs:
         with:
           terraform_version: "~1.17.0"
 
-      - name: Wait for LocalStack
+      - name: Start LocalStack
         run: |
+          docker run -d --name localstack \
+            -p 4566:4566 \
+            -e SERVICES=ec2,iam,s3,sts \
+            localstack/localstack:3.8
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:4566/_localstack/health >/dev/null; then
               exit 0
             fi
             sleep 2
           done
-          echo "LocalStack did not become ready in time" >&2
+          docker logs localstack
           exit 1
 
       - name: Terraform Format Check
@@ -47,4 +44,5 @@ jobs:
           terraform apply -var-file=environments/dev.tfvars -auto-approve
 
       - name: Terraform Destroy (cleanup)
-        run: terraform destroy -var-file=environments/dev.tfvars -auto-approve
+        if: always()
+        run: terraform destroy -var-file=environments/dev.tfvars -auto-approve || true
