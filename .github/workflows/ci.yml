@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  terraform-check:
+    runs-on: ubuntu-latest
+    services:
+      localstack:
+        image: localstack/localstack:latest
+        ports:
+          - 4566:4566
+        env:
+          SERVICES: ec2,iam,s3,sts
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.17.0"
+
+      - name: Wait for LocalStack
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4566/_localstack/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "LocalStack did not become ready in time" >&2
+          exit 1
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init & Validate
+        run: |
+          terraform init
+          terraform validate
+
+      - name: Terraform Plan & Apply (dev on LocalStack)
+        run: |
+          terraform plan -var-file=environments/dev.tfvars
+          terraform apply -var-file=environments/dev.tfvars -auto-approve
+
+      - name: Terraform Destroy (cleanup)
+        run: terraform destroy -var-file=environments/dev.tfvars -auto-approve
